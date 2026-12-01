@@ -689,6 +689,35 @@
     @media (prefers-reduced-motion: reduce) {
       *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
     }
+    #csvImportDialog {
+      width: min(840px, calc(100% - 24px));
+      max-height: calc(100% - 24px);
+      padding: 0;
+      border: 1px solid var(--border-color);
+      border-radius: 12px;
+      background: var(--bg-card);
+      color: var(--text-primary);
+    }
+    #csvImportDialog::backdrop { background: rgb(0 0 0 / 65%); }
+    #csvImportDialog select {
+      display: block;
+      width: 100%;
+      margin-top: 4px;
+      padding: 8px;
+      border: 1px solid var(--border-color);
+      border-radius: 8px;
+      background: var(--bg-elevated);
+      color: var(--text-primary);
+    }
+    #csvImportDialog button:disabled { opacity: 0.5; cursor: default; }
+    .csv-import-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: 12px; font-size: 13px; }
+    .csv-preview-scroll { overflow: auto; max-height: 320px; }
+    .csv-preview-table { min-width: 560px; width: 100%; font-size: 13px; text-align: left; }
+    .csv-preview-table th, .csv-preview-table td { padding: 8px; border-bottom: 1px solid var(--border-color); vertical-align: top; }
+    .csv-preview-table th { position: sticky; top: 0; background: var(--bg-card); }
+    .csv-preview-table td:nth-child(3) { max-width: 260px; overflow-wrap: anywhere; }
+    .csv-preview-table td:nth-child(4) { text-align: right; white-space: nowrap; }
+    .csv-preview-table select { min-width: 136px; margin-top: 0; }
   </style>
 </head>
 <body class="min-h-screen overflow-x-hidden">
@@ -1275,6 +1304,49 @@
     </div>
   </div>
   <div id="storageNotice" hidden role="alert" class="fixed bottom-4 left-4 z-70 rounded-xl p-3 badge-rose text-xs">Changes could not be saved. Export a JSON backup before closing.</div>
+  <dialog id="csvImportDialog" aria-labelledby="csvImportTitle">
+    <div class="p-5 sm-p-6 space-y-4">
+      <div class="flex justify-between items-center gap-3">
+        <h2 id="csvImportTitle" class="text-xl font-semibold">Import transactions</h2>
+        <form method="dialog"><button class="ledger-secondary rounded-xl px-3 py-2 text-sm">Close</button></form>
+      </div>
+      <label class="block text-sm">Bank or card statement (.csv)
+        <input id="csvImportFile" type="file" accept=".csv,text/csv" class="block mt-2 text-sm" />
+      </label>
+      <p id="csvImportStatus" role="status" class="text-sm text-muted"></p>
+      <div id="csvImportMapping" class="hidden space-y-3">
+        <div class="csv-import-fields">
+          <label>Account<select id="csvAccount"><option value="debit">Bank / debit</option><option value="credit">Credit card</option></select></label>
+          <label>Date column<select id="csvDateColumn"></select></label>
+          <label>Description column<select id="csvDescriptionColumn"></select></label>
+          <label>Amount layout<select id="csvAmountLayout"><option value="signed">One signed amount column</option><option value="split">Separate money out and money in columns</option></select></label>
+          <label id="csvAmountLabel">Amount column<select id="csvAmountColumn"></select></label>
+          <label id="csvInLabel" class="hidden">Money in column<select id="csvInColumn"></select></label>
+          <label id="csvSignLabel">Outgoing amounts<select id="csvOutSign"><option value="negative">Negative</option><option value="positive">Positive</option></select></label>
+          <label>Numeric date order<select id="csvDateOrder"><option value="mdy">Month / day / year</option><option value="dmy">Day / month / year</option></select></label>
+        </div>
+        <p class="text-xs text-muted">Choose the sign and date order that match your statement. ISO dates (YYYY-MM-DD) always work.</p>
+        <button id="csvPreviewButton" type="button" class="ledger-secondary rounded-xl px-3 py-2 text-sm">Preview transactions</button>
+      </div>
+      <div id="csvImportPreview" class="hidden space-y-3">
+        <p id="csvPreviewSummary" role="status" class="text-sm text-muted"></p>
+        <p class="text-xs text-muted">Likely duplicates and incoming card entries start skipped. Mark a card payment as a transfer once, even if it appears on both statements.</p>
+        <div class="csv-preview-scroll">
+          <table class="csv-preview-table">
+            <thead><tr><th scope="col">Row</th><th scope="col">Date</th><th scope="col">Description</th><th scope="col">Amount</th><th scope="col">Import as</th></tr></thead>
+            <tbody id="csvPreviewRows"></tbody>
+          </table>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <button id="csvPreviousPage" type="button" class="ledger-secondary rounded-xl px-3 py-2 text-xs">Previous</button>
+          <span id="csvPageStatus" class="text-xs text-muted" aria-live="polite"></span>
+          <button id="csvNextPage" type="button" class="ledger-secondary rounded-xl px-3 py-2 text-xs">Next</button>
+        </div>
+        <button id="csvConfirmImport" type="button" class="ledger-primary rounded-xl px-4 py-2 text-sm font-semibold">Import selected</button>
+      </div>
+    </div>
+  </dialog>
+
   <div id="confirmModal" class="fixed inset-0 z-60 hidden items-center justify-center p-4 bg-black-70 backdrop-blur-sm">
     <div class="surface-card rounded-2xl w-full max-w-sm p-6 space-y-4">
       <div>
@@ -3260,7 +3332,10 @@
               </select>
             </div>
 
-            <div id="ledgerSummaryBar" class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-borderc text-xs text-muted"></div>
+            <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-borderc">
+              <div id="ledgerSummaryBar" class="flex flex-wrap items-center gap-2 text-xs text-muted"></div>
+              <button id="openCSVImport" type="button" onclick="openCSVImport()" class="ledger-secondary rounded-xl px-3 py-2 text-xs font-semibold">Import CSV</button>
+            </div>
           </div>
 
           <div id="ledgerRowsHost" class="surface-card rounded-2xl overflow-hidden"></div>
@@ -4770,6 +4845,294 @@
       reader.readAsText(file);
       e.target.value = '';
     }
+
+    /* Statement CSV import */
+    const csvDialog = document.getElementById('csvImportDialog');
+    const csvFields = Object.fromEntries([...csvDialog.querySelectorAll('[id]')].map(el => [el.id, el]));
+    const csvPageSize = 50;
+    let csvImport;
+
+    function openCSVImport() {
+      csvImport = { rows: [], preview: [], page: 0 };
+      csvFields.csvImportFile.value = '';
+      csvFields.csvImportMapping.classList.add('hidden');
+      csvFields.csvImportPreview.classList.add('hidden');
+      csvFields.csvImportStatus.textContent = 'The first row should contain column names.';
+      csvDialog.showModal();
+    }
+
+    csvDialog.addEventListener('close', () => {
+      csvImport = null;
+      csvFields.csvImportFile.value = '';
+      csvFields.csvPreviewRows.replaceChildren();
+    });
+
+    // Preserve quoted delimiters, doubled quotes, and embedded newlines.
+    function parseStatementCSV(source, delimiter, limit = Infinity) {
+      const rows = [];
+      let values = [], field = '', quoted = false, closed = false, line = 1, start = 1;
+      const endField = () => {
+        values.push(field);
+        field = '';
+        closed = false;
+      };
+      for (let i = 0; i < source.length; i++) {
+        const char = source[i];
+        if (quoted) {
+          if (char === '"' && source[i + 1] === '"') {
+            field += '"';
+            i++;
+          } else if (char === '"') {
+            quoted = false;
+            closed = true;
+          } else {
+            field += char;
+            if (char === '\n' || (char === '\r' && source[i + 1] !== '\n')) line++;
+          }
+        } else if (char === delimiter) {
+          endField();
+        } else if (char === '\n' || char === '\r') {
+          endField();
+          if (values.some(value => value.trim())) rows.push({ line: start, values });
+          if (rows.length >= limit) return rows;
+          values = [];
+          if (char === '\r' && source[i + 1] === '\n') i++;
+          start = ++line;
+        } else if (char === '"' && !field && !closed) {
+          quoted = true;
+        } else if (closed || char === '"') {
+          throw new Error('Unexpected quote on row ' + line);
+        } else {
+          field += char;
+        }
+      }
+      if (quoted) throw new Error('Unclosed quote starting on row ' + start);
+      endField();
+      if (values.some(value => value.trim())) rows.push({ line: start, values });
+      return rows;
+    }
+
+    function readStatementCSV(source) {
+      const input = source.replace(/^\uFEFF/, '');
+      const delimiters = [',', ';', '\t'];
+      const headings = delimiters.map(delimiter => {
+        try { return parseStatementCSV(input, delimiter, 1)[0]?.values.length || 0; }
+        catch { return 0; }
+      });
+      const widest = Math.max(...headings);
+      if (widest < 3) throw new Error('Expected at least three columns in the header');
+      const rows = parseStatementCSV(input, delimiters[headings.indexOf(widest)], 10002);
+      if (rows.length > 10001) throw new Error('Split the file into batches of up to 10,000 transactions');
+      if (rows.length < 2) throw new Error('The file has no transactions after the header');
+      return rows;
+    }
+
+    function statementDate(value, order) {
+      const text = value.trim();
+      const iso = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/.exec(text);
+      const local = /^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/.exec(text);
+      if (!iso && !local) return null;
+      const [year, month, day] = iso ? iso.slice(1) : order === 'mdy'
+        ? [local[3], local[1], local[2]] : [local[3], local[2], local[1]];
+      const normalized = [year, month.padStart(2, '0'), day.padStart(2, '0')].join('-');
+      const date = new Date(normalized + 'T00:00:00Z');
+      return year !== '0000' && Number.isFinite(date.valueOf()) && date.toISOString().slice(0, 10) === normalized
+        ? normalized : null;
+    }
+
+    function statementAmount(value) {
+      const text = value.trim().replace(/\u2212/g, '-').replace(/^\(([^)]+)\)$/, '-$1');
+      // Accept dollar signs and comma thousands separators with a decimal point.
+      const match = /^([+-]?)\s*\$?\s*(\d+|\d{1,3}(?:,\d{3})+)(?:\.(\d{1,2}))?$/.exec(text);
+      if (!match) return NaN;
+      const cents = Number(match[2].replace(/,/g, '')) * 100 + Number((match[3] || '').padEnd(2, '0'));
+      return Number.isSafeInteger(cents) ? (match[1] === '-' ? -cents : cents) : NaN;
+    }
+
+    async function loadCSVImport() {
+      const file = csvFields.csvImportFile.files[0];
+      const session = csvImport;
+      csvFields.csvImportMapping.classList.add('hidden');
+      csvFields.csvImportPreview.classList.add('hidden');
+      if (!file) return;
+      csvFields.csvImportStatus.textContent = 'Reading statement…';
+      try {
+        if (file.size > 5 * 1024 * 1024) throw new Error('Choose a CSV file under 5 MB');
+        const rows = readStatementCSV(await file.text());
+        if (session !== csvImport || file !== csvFields.csvImportFile.files[0] || !csvDialog.open) return;
+        const [header, ...data] = rows;
+        session.rows = data;
+        session.width = header.values.length;
+        const names = header.values.map(value => value.trim().toLowerCase().replace(/[^a-z0-9]/g, ''));
+        const columns = [
+          [csvFields.csvDateColumn, ['date', 'transactiondate', 'postingdate', 'posteddate']],
+          [csvFields.csvDescriptionColumn, ['description', 'merchant', 'payee', 'transactiondescription', 'name', 'details']],
+          [csvFields.csvAmountColumn, ['amount', 'transactionamount', 'netamount', 'debit', 'withdrawal', 'withdrawals', 'moneyout']],
+          [csvFields.csvInColumn, ['credit', 'deposit', 'deposits', 'moneyin']]
+        ];
+        for (const [select, aliases] of columns) {
+          select.replaceChildren(new Option('Choose a column', ''));
+          header.values.forEach((name, i) => select.add(new Option((name.trim() || 'Unnamed') + ' (' + (i + 1) + ')', i)));
+          const preferred = aliases.map(alias => names.indexOf(alias)).find(index => index >= 0);
+          select.value = preferred === undefined ? '' : preferred;
+        }
+        const outName = names[Number(csvFields.csvAmountColumn.value)];
+        const split = csvFields.csvAmountColumn.value !== '' && csvFields.csvInColumn.value !== ''
+          && outName !== 'amount' && outName !== 'transactionamount' && outName !== 'netamount';
+        csvFields.csvAmountLayout.value = split ? 'split' : 'signed';
+        updateCSVMapping();
+        csvFields.csvImportMapping.classList.remove('hidden');
+        csvFields.csvImportStatus.textContent = data.length + ' statement rows loaded';
+      } catch (error) {
+        if (session === csvImport && file === csvFields.csvImportFile.files[0]) {
+          csvFields.csvImportStatus.textContent = error.message;
+        }
+      }
+    }
+
+    function updateCSVMapping() {
+      const split = csvFields.csvAmountLayout.value === 'split';
+      csvFields.csvAmountLabel.firstChild.textContent = split ? 'Money out column' : 'Amount column';
+      csvFields.csvInLabel.classList.toggle('hidden', !split);
+      csvFields.csvSignLabel.classList.toggle('hidden', split);
+      csvFields.csvImportPreview.classList.add('hidden');
+    }
+
+    function cashImportKey({ date, merchant, amount, paymentMethod, type }) {
+      // Payments may have different descriptions on the two statements.
+      const label = type === 'cc_payment' ? '' : merchant.toLowerCase().replace(/\s+/g, ' ').trim();
+      return JSON.stringify([date, label, toCents(amount), paymentMethod, type]);
+    }
+
+    function makeCSVTransaction(row, type) {
+      return {
+        date: row.date, merchant: row.merchant, amount: row.amount, type,
+        paymentMethod: type === 'expense' ? row.account : 'debit',
+        category: type === 'cc_payment' ? 'Transfer' : type === 'income' ? 'Income' : 'Misc / Other',
+        expenseKind: 'regular', isItemized: false, items: [], iou: null, notes: ''
+      };
+    }
+
+    function previewCSVImport() {
+      const { csvAccount, csvDateColumn, csvDescriptionColumn, csvAmountColumn, csvInColumn, csvAmountLayout, csvOutSign, csvDateOrder } = csvFields;
+      const split = csvAmountLayout.value === 'split';
+      const mappings = [csvDateColumn.value, csvDescriptionColumn.value, csvAmountColumn.value];
+      if (split) mappings.push(csvInColumn.value);
+      if (mappings.includes('') || new Set(mappings).size !== mappings.length) {
+        csvFields.csvImportStatus.textContent = 'Choose a different column for each required field';
+        return;
+      }
+      const account = csvAccount.value;
+      const known = new Set(appState.transactions.map(cashImportKey));
+      csvImport.preview = csvImport.rows.map(({ line, values }) => {
+        if (values.length !== csvImport.width) return { line, error: 'Unexpected number of columns' };
+        const date = statementDate(values[csvDateColumn.value], csvDateOrder.value);
+        const merchant = values[csvDescriptionColumn.value].trim();
+        const raw = values[csvAmountColumn.value];
+        const amount = split && !raw.trim() ? 0 : statementAmount(raw);
+        const inRaw = split ? values[csvInColumn.value] : '';
+        const incoming = inRaw.trim() ? statementAmount(inRaw) : 0;
+        if (!date) return { line, error: 'Invalid date. Check the date order' };
+        if (!merchant) return { line, error: 'Missing description' };
+        if (!Number.isFinite(amount) || !Number.isFinite(incoming) || (split && amount && incoming) || (!amount && !incoming)) {
+          return { line, error: 'Invalid, zero, or conflicting amount' };
+        }
+
+        const outgoing = split ? Boolean(amount) : (csvOutSign.value === 'negative' ? amount < 0 : amount > 0);
+        const row = { line, date, merchant, amount: fromCents(Math.abs(amount || incoming)), account };
+        const suggested = outgoing ? 'expense' : account === 'credit' ? 'skip' : 'income';
+        const key = suggested === 'skip' ? null : cashImportKey(makeCSVTransaction(row, suggested));
+        row.duplicate = key !== null && known.has(key);
+        row.choice = row.duplicate ? 'skip' : suggested;
+        if (key !== null) known.add(key);
+        return row;
+      });
+      csvImport.page = 0;
+      csvFields.csvImportStatus.textContent = '';
+      csvFields.csvImportPreview.classList.remove('hidden');
+      renderCSVPreview();
+      const firstChoice = csvFields.csvPreviewRows.querySelector('select');
+      if (firstChoice) firstChoice.focus();
+    }
+
+    function csvImportSummary() {
+      const picked = csvImport.preview.filter(row => row.choice && row.choice !== 'skip');
+      const selected = picked.length;
+      const invalid = csvImport.preview.filter(row => row.error).length;
+      const skipped = csvImport.preview.length - selected - invalid;
+      const seen = new Set(appState.transactions.map(cashImportKey));
+      let duplicates = 0;
+      for (const row of picked) {
+        const key = cashImportKey(makeCSVTransaction(row, row.choice));
+        if (seen.has(key)) duplicates++;
+        seen.add(key);
+      }
+      csvFields.csvPreviewSummary.textContent = selected + ' selected · ' + skipped + ' skipped · ' + invalid + ' invalid'
+        + (duplicates ? ' · ' + duplicates + ' selected may be duplicates' : '');
+      csvFields.csvConfirmImport.disabled = selected === 0;
+      csvFields.csvConfirmImport.textContent = 'Import ' + selected + ' transaction' + (selected === 1 ? '' : 's');
+    }
+
+    function renderCSVPreview() {
+      const start = csvImport.page * csvPageSize;
+      const end = Math.min(start + csvPageSize, csvImport.preview.length);
+      csvFields.csvPreviewRows.innerHTML = csvImport.preview.slice(start, end).map((row, index) => {
+        if (row.error) return `<tr><td>${row.line}</td><td colspan="4" class="text-rose-400">${esc(row.error)}</td></tr>`;
+        const options = [['skip', 'Skip'], ['expense', 'Expense'], ['cc_payment', 'Card payment (transfer)']];
+        if (row.account === 'debit') options.splice(2, 0, ['income', 'Income']);
+        return `<tr>
+          <td>${row.line}</td><td>${esc(row.date)}</td>
+          <td>${esc(row.merchant)}${row.duplicate ? '<div class="text-amber-400">Likely duplicate</div>' : ''}</td>
+          <td>${fmtMoney(row.amount)}</td>
+          <td><select aria-label="Import action for row ${row.line}" data-row="${start + index}">
+            ${options.map(([value, label]) => `<option value="${value}" ${row.choice === value ? 'selected' : ''}>${label}</option>`).join('')}
+          </select></td>
+        </tr>`;
+      }).join('');
+      csvFields.csvPageStatus.textContent = (start + 1) + '–' + end + ' of ' + csvImport.preview.length;
+      csvFields.csvPreviousPage.disabled = start === 0;
+      csvFields.csvNextPage.disabled = end === csvImport.preview.length;
+      csvImportSummary();
+    }
+
+    function commitCSVImport() {
+      const rows = csvImport.preview.filter(row => row.choice && row.choice !== 'skip');
+      if (!rows.length) return;
+      const transactions = rows.map(row => ({ id: uid('tx'), ...makeCSVTransaction(row, row.choice) }));
+      const next = { ...appState, meta: { ...appState.meta }, transactions: [...appState.transactions, ...transactions] };
+      if (!saveState(next)) {
+        csvFields.csvPreviewSummary.textContent = 'The import could not be saved. Your ledger was not changed.';
+        return;
+      }
+      appState = next;
+      txFilters.scope = 'all_time';
+      txFilters.search = '';
+      txFilters.type = 'all';
+      txFilters.paymentMethod = 'all';
+      txFilters.category = 'all';
+      csvDialog.close();
+      switchTab('transactions');
+      document.getElementById('openCSVImport').focus();
+      showToast('Imported ' + transactions.length + ' transaction' + (transactions.length === 1 ? '' : 's'), 'success');
+    }
+
+    csvFields.csvImportFile.addEventListener('change', loadCSVImport);
+    csvFields.csvImportMapping.addEventListener('change', event => {
+      if (event.target === csvFields.csvAccount) {
+        csvFields.csvOutSign.value = event.target.value === 'credit' ? 'positive' : 'negative';
+      }
+      updateCSVMapping();
+    });
+    csvFields.csvPreviewButton.addEventListener('click', previewCSVImport);
+    csvFields.csvPreviewRows.addEventListener('change', event => {
+      const index = event.target.dataset.row;
+      if (index === undefined) return;
+      csvImport.preview[index].choice = event.target.value;
+      csvImportSummary();
+    });
+    csvFields.csvPreviousPage.addEventListener('click', () => { csvImport.page--; renderCSVPreview(); });
+    csvFields.csvNextPage.addEventListener('click', () => { csvImport.page++; renderCSVPreview(); });
+    csvFields.csvConfirmImport.addEventListener('click', commitCSVImport);
 
     async function exportCSV() {
       const rows = [['Date', 'Type', 'Merchant', 'Item', 'Category', 'PaymentMethod', 'Amount', 'NetPersonal', 'Notes']];
